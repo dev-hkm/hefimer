@@ -959,6 +959,17 @@ private fun SendFileSection(
                         leadingIcon = Icons.Rounded.Edit,
                     )
 
+                    HefimerTextField(
+                        value = state.fileAttachedText,
+                        onValueChange = { vm.setFileAttachedText(it) },
+                        placeholder = tr(
+                            "Attach code or instructions to send under the same 5-digit code (optional)...",
+                            "Đính kèm đoạn code / hướng dẫn gửi chung mã 5 số (tùy chọn)...",
+                        ),
+                        singleLine = false,
+                        modifier = Modifier.heightIn(min = 92.dp),
+                    )
+
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = tr("MAX DOWNLOADS / VIEWS", "GIỚI HẠN LƯỢT TẢI / XEM"),

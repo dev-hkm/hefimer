@@ -67,6 +67,7 @@ import com.adamglin.phosphoricons.regular.ShieldCheck
 import com.adamglin.phosphoricons.regular.Sparkle
 import com.adamglin.phosphoricons.regular.Trash
 import com.adamglin.phosphoricons.regular.Vibrate
+import com.adamglin.phosphoricons.regular.WifiHigh
 import com.hefimer.app.BuildConfig
 import com.hefimer.app.data.model.CustomS3Provider
 import com.hefimer.app.data.network.UploadProviders
@@ -95,6 +96,9 @@ fun SettingsScreen(
     smartClipboardBanner: Boolean,
     hapticEnabled: Boolean,
     historyCount: Int,
+    networkDiagnostics: List<com.hefimer.app.ui.NetworkHealthEntry> = emptyList(),
+    networkScanning: Boolean = false,
+    onRunNetworkDiagnostics: () -> Unit = {},
     onSetThemeMode: (com.hefimer.app.data.model.ThemeMode) -> Unit,
     onSetAppLanguage: (AppLanguage) -> Unit,
     onSetDefaultStartTab: (MainTab) -> Unit,
@@ -575,6 +579,129 @@ fun SettingsScreen(
                         }
                     },
                 )
+
+                // In-App Network Health Diagnostics for lab/school Wi-Fi
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .appleGlassSurface(shape = RoundedCornerShape(24.dp), variant = AppleGlassVariant.Clear, elevation = 0.dp)
+                        .padding(14.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(PhosphorIcons.Regular.WifiHigh, null, tint = HefimerColors.White85, modifier = Modifier.size(16.dp))
+                            Column {
+                                Text(
+                                    text = tr("Network & Host Diagnostics", "Kiểm tra kết nối & Máy chủ"),
+                                    color = HefimerColors.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = tr("Detect blocked hosts or slow routes on lab Wi-Fi", "Phát hiện host bị chặn & gợi ý máy chủ nhanh nhất"),
+                                    color = HefimerColors.White45,
+                                    fontSize = 10.5.sp,
+                                )
+                            }
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(HefimerColors.White)
+                                .applePressable(enabled = !networkScanning, pressedScale = 0.93f, onClick = onRunNetworkDiagnostics)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            if (networkScanning) {
+                                CircularProgressIndicator(color = HefimerColors.Black, strokeWidth = 1.8.dp, modifier = Modifier.size(13.dp))
+                            } else {
+                                Text(
+                                    text = tr("Run Check", "Kiểm tra"),
+                                    color = HefimerColors.Black,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+
+                    if (networkDiagnostics.isNotEmpty()) {
+                        val fastestProvider = networkDiagnostics.filter { it.ok && it.providerId != null }.minByOrNull { it.latencyMs }
+                        if (fastestProvider != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(HefimerColors.EmeraldBg.copy(alpha = 0.35f))
+                                    .border(1.dp, HefimerColors.EmeraldBorder, RoundedCornerShape(14.dp))
+                                    .padding(horizontal = 11.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    text = tr(
+                                        "Fastest: ${fastestProvider.name} (${fastestProvider.latencyMs}ms)",
+                                        "Nhanh nhất: ${fastestProvider.name} (${fastestProvider.latencyMs}ms)",
+                                    ),
+                                    color = HefimerColors.Emerald400,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                val pid = fastestProvider.providerId
+                                if (pid != null && pid != defaultProviderId) {
+                                    Text(
+                                        text = tr("Use", "Dùng"),
+                                        color = HefimerColors.Black,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(HefimerColors.Emerald400)
+                                            .applePressable(pressedScale = 0.92f) { onSetDefaultProvider(pid) }
+                                            .padding(horizontal = 9.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        networkDiagnostics.forEach { entry ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (entry.ok) HefimerColors.Emerald400 else HefimerColors.Red400),
+                                )
+                                Text(
+                                    text = entry.name,
+                                    color = HefimerColors.White80,
+                                    fontSize = 11.5.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = if (entry.ok) "${entry.latencyMs} ms" else tr("Blocked / Timeout", "Bị chặn / Lỗi"),
+                                    color = if (entry.ok) HefimerColors.White50 else HefimerColors.Red400,
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // Version footer (discreet Admin trigger)

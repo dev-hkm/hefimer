@@ -338,4 +338,37 @@ class HefimerCoreTests {
         assertNull(DownloadHelper.getMediaPreviewUrl("https://x0.at/clip.mp4", "video/mp4", "clip.mp4"))
         assertTrue(UploadProviders.IMAGE_PREVIEW_PRIORITY.first() == "pomf")
     }
+
+    @Test
+    fun colorfulReactionsAndDropAttachedTextAndHistoryFieldsWorkCorrectly() {
+        val ids = listOf("heart", "thumb", "smile", "frown", "fire", "party", "ghost", "rocket", "star", "zap")
+        val colors = ids.map { com.hefimer.app.ui.components.reactionAccentColor(it) }
+        assertEquals(10, colors.size)
+        assertTrue(colors.all { it != androidx.compose.ui.graphics.Color.White })
+        assertTrue(colors.toSet().size >= 8)
+
+        val dropJson = """
+            {"code":"54321","type":"file","fileName":"notes.pdf","attachedText":"print('hello')","maxDownloads":5,"downloadCount":2,"spoilerMode":true}
+        """.trimIndent()
+        val decoded = com.hefimer.app.data.network.HefimerApiConfig.json.decodeFromString(
+            com.hefimer.app.data.model.DropItem.serializer(),
+            dropJson,
+        )
+        assertEquals("print('hello')", decoded.attachedText)
+        assertEquals(5, decoded.maxDownloads)
+        assertEquals(2, decoded.downloadCount)
+        assertTrue(decoded.spoilerMode)
+
+        val hItem = com.hefimer.app.data.model.HistoryItem(
+            code = "98765",
+            type = "poll",
+            action = "created",
+            expiresAt = 1_900_000_000_000L,
+            pinned = true,
+            isRevoked = false,
+            isOneTime = false,
+        )
+        assertTrue(hItem.pinned)
+        assertEquals(1_900_000_000_000L, hItem.expiresAt)
+    }
 }

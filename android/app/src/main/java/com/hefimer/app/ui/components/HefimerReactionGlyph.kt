@@ -17,7 +17,24 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Custom-drawn monochrome geometric reaction glyphs (zero Unicode emojis).
+ * Semantic vibrant accent colors for each of the 10 canonical reaction IDs.
+ */
+fun reactionAccentColor(reactionId: String): Color = when (reactionId) {
+    "heart" -> Color(0xFFFF4D6D)
+    "thumb" -> Color(0xFF3B82F6)
+    "smile" -> Color(0xFFFBBF24)
+    "frown" -> Color(0xFF38BDF8)
+    "fire" -> Color(0xFFFF6B2B)
+    "party" -> Color(0xFFEC4899)
+    "ghost" -> Color(0xFFA78BFA)
+    "rocket" -> Color(0xFF60A5FA)
+    "star" -> Color(0xFFFACC15)
+    "zap" -> Color(0xFFF59E0B)
+    else -> Color(0xFFE4E4E7)
+}
+
+/**
+ * Custom-drawn geometric reaction glyphs (zero Unicode emojis).
  * Preserves the 10 canonical reaction IDs for Firebase RTDB & Web compatibility.
  */
 @Composable

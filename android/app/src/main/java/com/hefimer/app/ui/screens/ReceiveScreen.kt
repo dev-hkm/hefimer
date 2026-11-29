@@ -1201,6 +1201,79 @@ private fun ReceivedDropView(
                 )
             }
         }
+
+        // Mixed Batch 2.6: Attached code/instructions bundled under the same 5-digit File/R2 Drop
+        val attachedText = item.attachedText?.takeIf { it.isNotBlank() && item.type != "text" }
+        if (attachedText != null) {
+            val attLang = remember(attachedText) { CodeHighlighter.detectLanguage(attachedText) }
+            val attHighlighted = remember(attachedText, attLang.id) { CodeHighlighter.highlight(attachedText, attLang.id) }
+            var copiedAttached by remember(attachedText) { mutableStateOf(false) }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .appleGlassSurface(
+                        shape = RoundedCornerShape(30.dp),
+                        variant = AppleGlassVariant.Regular,
+                        elevation = 10.dp,
+                    ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(HefimerColors.White04)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${tr("ATTACHED", "ĐÍNH KÈM")} • ${attLang.localizedLabel().uppercase()}",
+                        color = HefimerColors.White75,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.6.sp,
+                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (copiedAttached) HefimerColors.White else HefimerColors.White08)
+                            .applePressable(pressedScale = 0.9f) {
+                                if (copyToClipboard(context, "Hefimer Attached Text", attachedText)) {
+                                    copiedAttached = true
+                                    vm.showToast(tr("Attached text copied", "Đã sao chép văn bản đính kèm"), ToastType.SUCCESS)
+                                    scope.launch { delay(1800L); copiedAttached = false }
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = if (copiedAttached) tr("Copied", "Đã chép") else tr("Copy", "Sao chép"),
+                            color = if (copiedAttached) HefimerColors.Black else HefimerColors.White85,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(0.5.dp).background(HefimerColors.White10))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 90.dp, max = 280.dp)
+                        .verticalScroll(rememberScrollState())
+                        .horizontalScroll(rememberScrollState())
+                        .padding(16.dp),
+                ) {
+                    Text(
+                        text = attHighlighted,
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = HefimerColors.White,
+                    )
+                }
+            }
+        }
     }
 }
 

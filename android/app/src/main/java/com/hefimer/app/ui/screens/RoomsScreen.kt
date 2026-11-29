@@ -838,13 +838,14 @@ private fun ChatBubbleItem(
             )
         }
 
-        // Reaction counts
+        // Reaction counts with per-reaction vibrant color accents
         if (msg.reactions.isNotEmpty()) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.padding(top = 5.dp),
             ) {
                 msg.reactions.entries.filter { it.value > 0 }.forEach { (rId, count) ->
+                    val reactColor = com.hefimer.app.ui.components.reactionAccentColor(rId)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -852,6 +853,8 @@ private fun ChatBubbleItem(
                             .appleGlassSurface(
                                 shape = CircleShape,
                                 variant = AppleGlassVariant.Clear,
+                                accentBorderTint = reactColor.copy(alpha = 0.45f),
+                                accentFillTint = reactColor.copy(alpha = 0.14f),
                                 elevation = 0.dp,
                             )
                             .applePressable(pressedScale = 0.90f) { onReact(rId) }
@@ -859,19 +862,19 @@ private fun ChatBubbleItem(
                     ) {
                         com.hefimer.app.ui.components.HefimerReactionGlyph(
                             reactionId = rId,
-                            tint = HefimerColors.White,
+                            tint = reactColor,
                             size = 13.dp,
                         )
-                        Text(count.toString(), color = HefimerColors.White80, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(count.toString(), color = HefimerColors.White90, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
         }
 
-        // Expandable custom monochrome vector reaction picker with staggered micro-wave entrance
+        // Expandable custom colorful vector reaction picker with staggered micro-wave entrance
         AnimatedVisibility(visible = showReactionBar, enter = AppMotion.softExpandEnter, exit = AppMotion.softExpandExit) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .padding(top = 6.dp)
@@ -881,7 +884,7 @@ private fun ChatBubbleItem(
                         variant = AppleGlassVariant.Elevated,
                         elevation = 14.dp,
                     )
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
             ) {
                 CHAT_REACTIONS.forEachIndexed { idx, (id, _) ->
                     val reactionScale = remember(id) { androidx.compose.animation.core.Animatable(0.84f) }
@@ -893,16 +896,18 @@ private fun ChatBubbleItem(
                         }
                     }
                         val reactCtx = androidx.compose.ui.platform.LocalContext.current
+                        val reactColor = com.hefimer.app.ui.components.reactionAccentColor(id)
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(34.dp)
                                 .graphicsLayer {
                                     scaleX = reactionScale.value
                                     scaleY = reactionScale.value
                                 }
                                 .clip(CircleShape)
-                                .background(HefimerColors.White06)
+                                .background(reactColor.copy(alpha = 0.15f))
+                                .border(1.dp, reactColor.copy(alpha = 0.36f), CircleShape)
                                 .applePressable(pressedScale = 0.84f, enableHaptic = false) {
                                     com.hefimer.app.ui.theme.HefimerHaptics.reactionPop(reactCtx)
                                     onReact(id)
@@ -910,7 +915,7 @@ private fun ChatBubbleItem(
                         ) {
                         com.hefimer.app.ui.components.HefimerReactionGlyph(
                             reactionId = id,
-                            tint = HefimerColors.White,
+                            tint = reactColor,
                             size = 18.dp,
                         )
                     }

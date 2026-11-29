@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="scan_qr"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_scan_short"
+        android:shortcutLongLabel="@string/shortcut_scan_long">
+        <intent
+            android:action="com.hefimer.app.ACTION_SCAN_QR"
+            android:targetPackage="com.hefimer.app"
+            android:targetClass="com.hefimer.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="open_receive"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_receive_short"
+        android:shortcutLongLabel="@string/shortcut_receive_long">
+        <intent
+            android:action="com.hefimer.app.ACTION_OPEN_RECEIVE"
+            android:targetPackage="com.hefimer.app"
+            android:targetClass="com.hefimer.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="send_clipboard"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_send_short"
+        android:shortcutLongLabel="@string/shortcut_send_long">
+        <intent
+            android:action="com.hefimer.app.ACTION_SEND_CLIPBOARD"
+            android:targetPackage="com.hefimer.app"
+            android:targetClass="com.hefimer.app.MainActivity" />
+    </shortcut>
+</shortcuts>

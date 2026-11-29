@@ -207,8 +207,27 @@ private fun HefimerRootScreen(
     val savedFilePrompt by vm.savedFilePrompt.collectAsState()
     val clipboardSuggestion by vm.clipboardSuggestion.collectAsState()
     val history by vm.history.collectAsState()
+    val networkDiagnostics by vm.networkDiagnostics.collectAsState()
+    val networkScanning by vm.networkScanning.collectAsState()
     val adminState by vm.adminState.collectAsState()
     var activeInfoDoc by remember { mutableStateOf<HefimerInfoDoc?>(null) }
+
+    val notifPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { _ -> }
+
+    LaunchedEffect(showOnboarding, selectedTab) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            (!showOnboarding || selectedTab == MainTab.LINK) &&
+            !com.hefimer.app.data.network.LinkOfferNotifier.hasNotificationPermission(context)
+        ) {
+            val prefs = context.getSharedPreferences("hefimer_native_prefs", android.content.Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("hefimer_asked_post_notif_v1", false)) {
+                prefs.edit().putBoolean("hefimer_asked_post_notif_v1", true).apply()
+                notifPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     LaunchedEffect(hapticEnabled) {
         HefimerHaptics.enabled = hapticEnabled
@@ -305,6 +324,9 @@ private fun HefimerRootScreen(
                             smartClipboardBanner = smartClipboardBanner,
                             hapticEnabled = hapticEnabled,
                             historyCount = history.size,
+                            networkDiagnostics = networkDiagnostics,
+                            networkScanning = networkScanning,
+                            onRunNetworkDiagnostics = { vm.runNetworkDiagnostics() },
                             onSetThemeMode = { vm.setThemeMode(it) },
                             onSetAppLanguage = { vm.setAppLanguage(it) },
                             onSetDefaultStartTab = { vm.setDefaultStartTab(it) },

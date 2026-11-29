@@ -35,6 +35,7 @@ data class DropItem(
     val code: String = "",
     val type: String = "",
     val text: String? = null,
+    val attachedText: String? = null,
     val fileName: String? = null,
     val fileUrl: String? = null,
     val url: String? = null,
@@ -78,6 +79,10 @@ data class HistoryItem(
     val isR2: Boolean = false,
     val roomName: String? = null,
     val boardName: String? = null,
+    val expiresAt: Long = 0L,
+    val pinned: Boolean = false,
+    val isRevoked: Boolean = false,
+    val isOneTime: Boolean = false,
 )
 
 @Serializable

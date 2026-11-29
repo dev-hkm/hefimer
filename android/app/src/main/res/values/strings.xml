@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Hefimer</string>
+    <string name="shortcut_scan_short">Quét QR</string>
+    <string name="shortcut_scan_long">Quét mã QR Hefimer</string>
+    <string name="shortcut_receive_short">Nhận mã</string>
+    <string name="shortcut_receive_long">Nhập mã 5 số để nhận</string>
+    <string name="shortcut_send_short">Gửi nhanh</string>
+    <string name="shortcut_send_long">Dán Clipboard &amp; gửi ngay</string>
+    <string name="widget_description">Truy cập nhanh Nhận mã 5 số, Quét QR và Gửi tệp từ màn hình chính.</string>
 </resources>

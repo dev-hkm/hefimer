@@ -63,6 +63,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -122,6 +123,7 @@ data class SendUiState(
     val fileOneTime: Boolean = false,
     val fileMaxDownloads: Int = 0, // 0 = unlimited, 1/3/5/10 = max views/downloads
     val fileNote: String = "",
+    val fileAttachedText: String = "",
     val fileE2ee: Boolean = false,
     val r2CustomName: String = "",
     val r2Description: String = "",
@@ -247,6 +249,21 @@ data class LinkUiState(
 )
 
 private fun random5Digit(): String = Random.nextInt(10000, 100000).toString()
+
+data class HistoryDropStatus(
+    val active: Boolean,
+    val views: Int,
+    val expiresAt: Long,
+    val maxDownloads: Int = 0,
+)
+
+data class NetworkHealthEntry(
+    val name: String,
+    val host: String,
+    val providerId: String? = null,
+    val latencyMs: Long = 0L,
+    val ok: Boolean = false,
+)
 
 class HefimerViewModel(application: Application) : AndroidViewModel(application) {
     val storage = HefimerStorage(application)
@@ -396,6 +413,14 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
     private val _downloadState = MutableStateFlow<DownloadProgressState?>(null)
     val downloadState: StateFlow<DownloadProgressState?> = _downloadState.asStateFlow()
 
+    private val _networkDiagnostics = MutableStateFlow<List<NetworkHealthEntry>>(emptyList())
+    val networkDiagnostics: StateFlow<List<NetworkHealthEntry>> = _networkDiagnostics.asStateFlow()
+
+    private val _networkScanning = MutableStateFlow(false)
+    val networkScanning: StateFlow<Boolean> = _networkScanning.asStateFlow()
+
+    private val notifiedOfferIds = mutableSetOf<String>()
+
     private var fileCancelToken: UploadCancellationToken? = null
     private var spaceCancelToken: UploadCancellationToken? = null
     private var activeDownloadToken: DownloadCancellationToken? = null
@@ -419,6 +444,11 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
     init {
         startGlobalObservers()
         startLinkPolling()
+        viewModelScope.launch {
+            com.hefimer.app.data.network.LinkOfferNotifier.syncEvents.collect {
+                refreshLink(silent = true)
+            }
+        }
         viewModelScope.launch {
             var wasOnline = networkMonitor.isConnectedNow()
             networkMonitor.isOnline.collect { nowOnline ->
@@ -873,6 +903,87 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
         _history.value = storage.addHistory(item)
     }
 
+    fun togglePinHistory(code: String, action: String) {
+        _history.value = storage.togglePinHistory(code, action)
+    }
+
+    fun pruneExpiredHistory() {
+        _history.value = storage.pruneExpiredHistory()
+        showToast(tr("Removed expired history entries", "Đã dọn các mục hết hạn"), ToastType.SUCCESS)
+    }
+
+    suspend fun fetchSentDropStatus(code: String): HistoryDropStatus? = withContext(Dispatchers.IO) {
+        val raw = runCatching { rtdb.get("drops/$code") as? JsonObject }.getOrNull() ?: return@withContext HistoryDropStatus(false, 0, 0L, 0)
+        val exp = raw["expiresAt"]?.jsonPrimitive?.longOrNull ?: 0L
+        if (exp in 1 until System.currentTimeMillis()) return@withContext HistoryDropStatus(false, 0, exp, 0)
+        val views = raw["downloadCount"]?.jsonPrimitive?.intOrNull ?: 0
+        val maxDl = raw["maxDownloads"]?.jsonPrimitive?.intOrNull ?: if (raw["isOneTime"]?.jsonPrimitive?.booleanOrNull == true) 1 else 0
+        HistoryDropStatus(active = true, views = views, expiresAt = exp, maxDownloads = maxDl)
+    }
+
+    fun revokeSentDrop(code: String) {
+        viewModelScope.launch {
+            try {
+                val raw = runCatching { rtdb.get("drops/$code") as? JsonObject }.getOrNull()
+                if (raw != null) {
+                    raw["objectKey"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { key ->
+                        runCatching { r2Service.deleteObject(key) }
+                    }
+                    (raw["files"] as? JsonArray)?.forEach { elem ->
+                        val k = (elem as? JsonObject)?.get("objectKey")?.jsonPrimitive?.contentOrNull
+                        if (!k.isNullOrBlank()) runCatching { r2Service.deleteObject(k) }
+                    }
+                    rtdb.remove("drops/$code")
+                }
+                _history.value = storage.markHistoryRevoked(code)
+                showToast(tr("Code #$code revoked immediately", "Đã thu hồi & xóa ngay mã #$code"), ToastType.SUCCESS)
+            } catch (e: Throwable) {
+                showToast(e.message ?: tr("Revoke failed", "Thu hồi mã thất bại"), ToastType.ERROR)
+            }
+        }
+    }
+
+    fun runNetworkDiagnostics() {
+        if (_networkScanning.value) return
+        _networkScanning.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            val targets = listOf(
+                Triple("Firebase RTDB", "${HefimerApiConfig.RTDB_BASE_URL}/stats.json?shallow=true", null),
+                Triple("Hefimer Web / R2", "${HefimerApiConfig.SITE_ORIGIN}/", null),
+                Triple("Storage.to", "https://storage.to/", "storageto"),
+                Triple("Pomf (Images/SVG)", "https://pomf.lain.la/", "pomf"),
+                Triple("x0.at (Images/SVG)", "https://x0.at/", "x0at"),
+                Triple("sto.care", "https://ul.sto.care/", "stocare"),
+                Triple("tmpfiles.org", "https://tmpfiles.org/", "tmpfiles"),
+                Triple("uguu.se", "https://uguu.se/", "uguu"),
+                Triple("Catbox", "https://files.catbox.moe/", "catbox"),
+            )
+            val deferred = targets.map { (name, url, providerId) ->
+                async {
+                    val start = System.currentTimeMillis()
+                    val ok = runCatching {
+                        val req = okhttp3.Request.Builder().url(url).head().build()
+                        HefimerApiConfig.apiClient.newCall(req).execute().use { resp ->
+                            resp.code in 200..499
+                        }
+                    }.getOrDefault(false)
+                    val elapsed = (System.currentTimeMillis() - start).coerceAtLeast(1L)
+                    val host = runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault(url)
+                    NetworkHealthEntry(
+                        name = name,
+                        host = host,
+                        providerId = providerId,
+                        latencyMs = elapsed,
+                        ok = ok,
+                    )
+                }
+            }
+            val results = deferred.map { it.await() }
+            _networkDiagnostics.value = results
+            _networkScanning.value = false
+        }
+    }
+
     fun clearHistory() {
         storage.clearHistory()
         _history.value = emptyList()
@@ -964,6 +1075,50 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
     fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
         when (intent.action) {
+            "com.hefimer.app.ACTION_SCAN_QR" -> {
+                closeSendProviderPicker()
+                _showSettingsSheet.value = false
+                _showOnboarding.value = false
+                openOverlay(AppOverlay.QrScanner(ScanTarget.AUTO))
+            }
+            "com.hefimer.app.ACTION_OPEN_RECEIVE" -> {
+                closeSendProviderPicker()
+                _showSettingsSheet.value = false
+                _activeOverlay.value = null
+                _showOnboarding.value = false
+                _selectedTab.value = MainTab.RECEIVE
+            }
+            "com.hefimer.app.ACTION_OPEN_SEND" -> {
+                closeSendProviderPicker()
+                _showSettingsSheet.value = false
+                _activeOverlay.value = null
+                _showOnboarding.value = false
+                _selectedTab.value = MainTab.SEND
+            }
+            "com.hefimer.app.ACTION_OPEN_LINK",
+            com.hefimer.app.data.network.LinkOfferNotifier.ACTION_OPEN_LINK -> {
+                closeSendProviderPicker()
+                _showSettingsSheet.value = false
+                _activeOverlay.value = null
+                _showOnboarding.value = false
+                _selectedTab.value = MainTab.LINK
+                refreshLink(silent = true)
+            }
+            "com.hefimer.app.ACTION_SEND_CLIPBOARD" -> {
+                closeSendProviderPicker()
+                _showSettingsSheet.value = false
+                _activeOverlay.value = null
+                _showOnboarding.value = false
+                _selectedTab.value = MainTab.SEND
+                val cm = getApplication<Application>().getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                val clipText = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(getApplication())?.toString().orEmpty()
+                _sendState.update {
+                    it.copy(
+                        subMode = SendSubMode.TEXT,
+                        textContent = if (clipText.isNotBlank()) clipText else it.textContent,
+                    )
+                }
+            }
             Intent.ACTION_VIEW -> {
                 val uri = intent.data ?: return
                 closeSendProviderPicker()
@@ -1418,6 +1573,7 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
     fun toggleFileOneTime() = _sendState.update { it.copy(fileOneTime = !it.fileOneTime, fileMaxDownloads = if (!it.fileOneTime) 1 else 0) }
     fun setFileMaxDownloads(limit: Int) = _sendState.update { it.copy(fileMaxDownloads = limit, fileOneTime = limit == 1) }
     fun setFileNote(note: String) = _sendState.update { it.copy(fileNote = note) }
+    fun setFileAttachedText(text: String) = _sendState.update { it.copy(fileAttachedText = text) }
     fun toggleFileE2ee() = _sendState.update { it.copy(fileE2ee = !it.fileE2ee) }
     fun setR2CustomName(v: String) = _sendState.update { it.copy(r2CustomName = v) }
     fun setR2Description(v: String) = _sendState.update { it.copy(r2Description = v) }
@@ -1451,6 +1607,9 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                 fileResultIsR2 = false,
                 filePassword = "",
                 fileOneTime = false,
+                fileMaxDownloads = 0,
+                fileNote = "",
+                fileAttachedText = "",
                 r2CustomName = "",
                 r2Description = "",
             )
@@ -1632,6 +1791,7 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                     if (isMulti) put("files", JsonArray(uploadedEntries))
                     if (st.filePassword.isNotBlank()) put("password", JsonPrimitive(st.filePassword.trim()))
                     if (st.fileNote.isNotBlank()) put("description", JsonPrimitive(st.fileNote.trim()))
+                    if (st.fileAttachedText.isNotBlank()) put("attachedText", JsonPrimitive(st.fileAttachedText))
                     if (st.fileOneTime || st.fileMaxDownloads == 1) put("isOneTime", JsonPrimitive(true))
                     if (st.fileMaxDownloads > 1) put("maxDownloads", JsonPrimitive(st.fileMaxDownloads))
                     if (e2eeKey != null) {
@@ -1650,6 +1810,8 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                         action = "sent",
                         fileName = displayName,
                         fileSize = totalSize,
+                        expiresAt = expiresAt,
+                        isOneTime = st.fileOneTime || st.fileMaxDownloads == 1,
                     ),
                 )
                 _sendState.update {
@@ -1798,6 +1960,7 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                     put("timestamp", FirebaseRtdbClient.serverTimestamp())
                     if (isMulti) put("files", JsonArray(entries)) else put("objectKey", JsonPrimitive(singleKey))
                     if (st.filePassword.isNotBlank()) put("password", JsonPrimitive(st.filePassword.trim()))
+                    if (st.fileAttachedText.isNotBlank()) put("attachedText", JsonPrimitive(st.fileAttachedText))
                     if (st.fileOneTime || st.fileMaxDownloads == 1) put("isOneTime", JsonPrimitive(true))
                     if (st.fileMaxDownloads > 1) put("maxDownloads", JsonPrimitive(st.fileMaxDownloads))
                     if (e2eeKey != null) {
@@ -1816,6 +1979,8 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                         fileName = displayName,
                         fileSize = totalSize,
                         isR2 = true,
+                        expiresAt = expiresAt,
+                        isOneTime = st.fileOneTime || st.fileMaxDownloads == 1,
                     ),
                 )
                 _sendState.update {
@@ -1910,7 +2075,16 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                 }
                 rtdb.set("drops/$code", dropJson)
 
-                recordHistory(HistoryItem(code = code, type = "text", action = "sent"))
+                recordHistory(
+                    HistoryItem(
+                        code = code,
+                        type = "text",
+                        action = "sent",
+                        fileName = st.textNote.trim().ifBlank { null },
+                        expiresAt = expiresAt,
+                        isOneTime = st.textOneTime || st.textMaxDownloads == 1,
+                    ),
+                )
                 _sendState.update {
                     it.copy(textLoading = false, textResultCode = code, textResultExpiresAt = expiresAt)
                 }
@@ -2113,7 +2287,7 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
             }
-        } else if (drop.maxDownloads > 1) {
+        } else {
             viewModelScope.launch {
                 runCatching { rtdb.incrementInt("drops/${drop.code}/downloadCount", 1) }
             }
@@ -3279,8 +3453,22 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                             tr.id !in observedIncomingIds
                     }
                 }
-                next.incoming.forEach { observedIncomingIds.add(it.id) }
+                val pendingToNotify = if (firstLinkSync) {
+                    emptyList()
+                } else {
+                    next.incoming.filter { tr ->
+                        tr.recipientStatus == "pending" && tr.id !in notifiedOfferIds
+                    }
+                }
+                next.incoming.forEach {
+                    observedIncomingIds.add(it.id)
+                    if (it.recipientStatus == "pending") notifiedOfferIds.add(it.id)
+                }
                 firstLinkSync = false
+
+                pendingToNotify.forEach { tr ->
+                    com.hefimer.app.data.network.LinkOfferNotifier.showIncomingOfferNotification(getApplication(), tr)
+                }
 
                 _linkState.update {
                     it.copy(
@@ -3532,6 +3720,7 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun decideLinkTransfer(transfer: DeviceTransfer, decision: String) {
+        com.hefimer.app.data.network.LinkOfferNotifier.cancelOfferNotification(getApplication(), transfer.id)
         runLinkAction("$decision:${transfer.id}") {
             deviceApi.decideTransfer(transfer.id, decision)
             if (decision == "approve") {

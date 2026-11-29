@@ -40,8 +40,43 @@ class HefimerStorage(context: Context) {
 
     fun addHistory(item: HistoryItem): List<HistoryItem> {
         val current = loadHistory()
-        if (current.any { it.code == item.code && it.action == item.action }) return current
-        val updated = (listOf(item) + current).take(25)
+        val existing = current.firstOrNull { it.code == item.code && it.action == item.action }
+        if (existing != null) {
+            if (item.expiresAt > 0L && existing.expiresAt == 0L) {
+                val patched = current.map {
+                    if (it.code == item.code && it.action == item.action) it.copy(expiresAt = item.expiresAt) else it
+                }
+                prefs.edit().putString("hefimer_history", json.encodeToString(patched)).apply()
+                return patched
+            }
+            return current
+        }
+        val combined = listOf(item) + current
+        val pinned = combined.filter { it.pinned }
+        val unpinned = combined.filterNot { it.pinned }.take((40 - pinned.size).coerceAtLeast(10))
+        val updated = (pinned + unpinned).sortedWith(compareByDescending<HistoryItem> { it.pinned }.thenByDescending { it.createdAt })
+        prefs.edit().putString("hefimer_history", json.encodeToString(updated)).apply()
+        return updated
+    }
+
+    fun togglePinHistory(code: String, action: String): List<HistoryItem> {
+        val updated = loadHistory()
+            .map { if (it.code == code && it.action == action) it.copy(pinned = !it.pinned) else it }
+            .sortedWith(compareByDescending<HistoryItem> { it.pinned }.thenByDescending { it.createdAt })
+        prefs.edit().putString("hefimer_history", json.encodeToString(updated)).apply()
+        return updated
+    }
+
+    fun markHistoryRevoked(code: String): List<HistoryItem> {
+        val updated = loadHistory().map { if (it.code == code) it.copy(isRevoked = true) else it }
+        prefs.edit().putString("hefimer_history", json.encodeToString(updated)).apply()
+        return updated
+    }
+
+    fun pruneExpiredHistory(now: Long = System.currentTimeMillis()): List<HistoryItem> {
+        val updated = loadHistory().filter { item ->
+            item.pinned || (!item.isRevoked && (item.expiresAt <= 0L || item.expiresAt > now))
+        }
         prefs.edit().putString("hefimer_history", json.encodeToString(updated)).apply()
         return updated
     }
