@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -1010,6 +1012,18 @@ private fun SendFileSection(
                     }
 
                     HefimerToggleRow(
+                        title = tr("Optimize Photos Before Upload", "Nén ảnh thông minh trước khi gửi"),
+                        subtitle = tr(
+                            "Resize oversized photos (max 2048px) for faster transfer — keeps SVG/GIF original",
+                            "Giảm dung lượng ảnh lớn (tối đa 2048px) để gửi nhanh hơn — giữ nguyên SVG/GIF",
+                        ),
+                        checked = state.fileCompressImages,
+                        onToggle = { vm.toggleFileCompressImages() },
+                        icon = Icons.Rounded.Image,
+                        activeColor = HefimerColors.White,
+                    )
+
+                    HefimerToggleRow(
                         title = tr("Encrypt File (E2EE)", "Mã hóa tệp (E2EE)"),
                         subtitle = tr("AES-256-GCM on-device before upload", "Mã hóa AES-256-GCM trên máy trước khi tải lên"),
                         checked = state.fileE2ee,
@@ -1218,6 +1232,20 @@ private fun SendTextSection(
                                     confirmLabel = tr("Clear All", "Xóa hết"),
                                     onConfirm = { vm.setTextContent("") },
                                 )
+                            }
+                        },
+                    )
+                    EditorMiniIcon(
+                        icon = Icons.Rounded.ContentPaste,
+                        active = false,
+                        onClick = {
+                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            val clipText = cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString()
+                            if (!clipText.isNullOrBlank()) {
+                                vm.setTextContent(clipText)
+                                vm.showToast(tr("Pasted from clipboard", "Đã dán từ bộ nhớ tạm"), ToastType.SUCCESS)
+                            } else {
+                                vm.showToast(tr("Clipboard is empty", "Bộ nhớ tạm đang trống"), ToastType.INFO)
                             }
                         },
                     )

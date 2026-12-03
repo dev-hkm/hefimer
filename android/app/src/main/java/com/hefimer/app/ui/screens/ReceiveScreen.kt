@@ -120,11 +120,13 @@ import com.hefimer.app.ui.ScanTarget
 import com.hefimer.app.ui.components.CodeHighlighter
 import com.hefimer.app.ui.components.CodeLineNumberGutter
 import com.hefimer.app.ui.components.HefimerImageLightbox
+import com.hefimer.app.ui.components.HefimerPdfPreviewDialog
 import com.hefimer.app.ui.components.HefimerRemoteImage
 import com.hefimer.app.ui.components.HefimerCollapsibleScaffold
 import com.hefimer.app.ui.components.HefimerHeaderIconButton
 import com.hefimer.app.ui.components.HefimerPrimaryButton
 import com.hefimer.app.ui.components.HefimerSecondaryButton
+import com.hefimer.app.ui.components.HefimerZipInspectorDialog
 import com.hefimer.app.ui.components.QrShareModal
 import com.hefimer.app.ui.components.copyToClipboard
 import com.hefimer.app.ui.theme.AppMotion
@@ -551,6 +553,12 @@ private fun ReceivedDropView(
                 multiFiles.forEach { fileEntry ->
                     val entryIsPreviewableImage = item.e2eeKey.isNullOrBlank() &&
                         DownloadHelper.isImageFileName(fileEntry.resolvedName)
+                    val entryIsPdf = item.e2eeKey.isNullOrBlank() &&
+                        DownloadHelper.isPdfFileName(fileEntry.resolvedName)
+                    val entryIsZip = item.e2eeKey.isNullOrBlank() &&
+                        DownloadHelper.isZipFileName(fileEntry.resolvedName)
+                    val entryCanPreviewDoc = (entryIsPdf || entryIsZip) &&
+                        (fileEntry.objectKey.isNotBlank() || DownloadHelper.getDirectDownloadMode(fileEntry.resolvedUrl) != DirectDownloadMode.TAB)
                     val entryPreviewUrl by produceState<String?>(
                         initialValue = if (entryIsPreviewableImage && fileEntry.objectKey.isBlank()) {
                             DownloadHelper.getMediaPreviewUrl(
@@ -568,6 +576,22 @@ private fun ReceivedDropView(
                         }
                     }
                     var showEntryLightbox by remember(fileEntry) { mutableStateOf(false) }
+                    var entryDocPreviewUrl by remember(fileEntry) { mutableStateOf<String?>(null) }
+
+                    val openEntryDocPreview: () -> Unit = {
+                        if (fileEntry.objectKey.isBlank()) {
+                            entryDocPreviewUrl = fileEntry.resolvedUrl
+                        } else {
+                            scope.launch {
+                                val resolved = vm.resolveR2PreviewUrl(fileEntry.objectKey)
+                                if (resolved != null) {
+                                    entryDocPreviewUrl = resolved
+                                } else {
+                                    vm.showToast(tr("Unable to open preview", "Không thể mở xem trước"), ToastType.ERROR)
+                                }
+                            }
+                        }
+                    }
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -602,7 +626,10 @@ private fun ReceivedDropView(
                                         shape = RoundedCornerShape(12.dp),
                                         variant = AppleGlassVariant.Clear,
                                         elevation = 0.dp,
-                                    ),
+                                    )
+                                    .let { mod ->
+                                        if (entryCanPreviewDoc) mod.applePressable(pressedScale = 0.94f) { openEntryDocPreview() } else mod
+                                    },
                             ) {
                                 Icon(icon, null, tint = iconTint, modifier = Modifier.size(18.dp))
                             }
@@ -611,9 +638,11 @@ private fun ReceivedDropView(
                             modifier = Modifier
                                 .weight(1f)
                                 .let { colMod ->
-                                    if (entryPreviewUrl != null) {
-                                        colMod.applePressable(pressedScale = 0.985f) { showEntryLightbox = true }
-                                    } else colMod
+                                    when {
+                                        entryPreviewUrl != null -> colMod.applePressable(pressedScale = 0.985f) { showEntryLightbox = true }
+                                        entryCanPreviewDoc -> colMod.applePressable(pressedScale = 0.985f) { openEntryDocPreview() }
+                                        else -> colMod
+                                    }
                                 },
                         ) {
                             Text(
@@ -626,7 +655,12 @@ private fun ReceivedDropView(
                             )
                             Text(
                                 text = formatBytes(fileEntry.resolvedSize) +
-                                    if (entryPreviewUrl != null) " • ${tr("Tap to preview", "Chạm xem ảnh")}" else "",
+                                    when {
+                                        entryPreviewUrl != null -> " • ${tr("Tap to preview", "Chạm xem ảnh")}"
+                                        entryIsPdf && entryCanPreviewDoc -> " • ${tr("Tap to read PDF", "Chạm đọc PDF")}"
+                                        entryIsZip && entryCanPreviewDoc -> " • ${tr("Tap to inspect ZIP", "Chạm xem ZIP")}"
+                                        else -> ""
+                                    },
                                 color = HefimerColors.White30,
                                 fontFamily = JetBrainsMonoFamily,
                                 fontSize = 10.sp,
@@ -653,6 +687,24 @@ private fun ReceivedDropView(
                             onDownload = { vm.downloadDropFile(fileEntry) },
                             onDismiss = { showEntryLightbox = false },
                         )
+                    }
+
+                    if (entryDocPreviewUrl != null) {
+                        if (entryIsPdf) {
+                            HefimerPdfPreviewDialog(
+                                url = entryDocPreviewUrl!!,
+                                fileName = fileEntry.resolvedName,
+                                onDownload = { vm.downloadDropFile(fileEntry) },
+                                onDismiss = { entryDocPreviewUrl = null },
+                            )
+                        } else if (entryIsZip) {
+                            HefimerZipInspectorDialog(
+                                url = entryDocPreviewUrl!!,
+                                fileName = fileEntry.resolvedName,
+                                onDownload = { vm.downloadDropFile(fileEntry) },
+                                onDismiss = { entryDocPreviewUrl = null },
+                            )
+                        }
                     }
                 }
             }
@@ -782,20 +834,87 @@ private fun ReceivedDropView(
                 )
             }
 
-            HefimerPrimaryButton(
-                text = tr("Download from R2", "Tải xuống từ R2"),
-                icon = Icons.Rounded.Download,
-                accentColor = HefimerColors.Emerald400,
-                onClick = {
-                    vm.downloadDropFile(
-                        DropFileEntry(
-                            fileName = item.fileName ?: "download",
-                            objectKey = item.objectKey.orEmpty(),
-                            fileSize = item.fileSize,
-                        ),
+            val r2IsPdf = item.e2eeKey.isNullOrBlank() &&
+                !item.objectKey.isNullOrBlank() &&
+                DownloadHelper.isPdfFileName(item.fileName, item.mimeType)
+            val r2IsZip = item.e2eeKey.isNullOrBlank() &&
+                !item.objectKey.isNullOrBlank() &&
+                DownloadHelper.isZipFileName(item.fileName, item.mimeType)
+            var r2DocPreviewUrl by remember(item.objectKey) { mutableStateOf<String?>(null) }
+
+            if (r2DocPreviewUrl != null) {
+                val r2Entry = DropFileEntry(
+                    fileName = item.fileName ?: "download",
+                    objectKey = item.objectKey.orEmpty(),
+                    fileSize = item.fileSize,
+                )
+                if (r2IsPdf) {
+                    HefimerPdfPreviewDialog(
+                        url = r2DocPreviewUrl!!,
+                        fileName = item.fileName ?: "document.pdf",
+                        onDownload = { vm.downloadDropFile(r2Entry) },
+                        onDismiss = { r2DocPreviewUrl = null },
                     )
-                },
-            )
+                } else if (r2IsZip) {
+                    HefimerZipInspectorDialog(
+                        url = r2DocPreviewUrl!!,
+                        fileName = item.fileName ?: "archive.zip",
+                        onDownload = { vm.downloadDropFile(r2Entry) },
+                        onDismiss = { r2DocPreviewUrl = null },
+                    )
+                }
+            }
+
+            if (r2IsPdf || r2IsZip) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HefimerSecondaryButton(
+                        text = if (r2IsPdf) tr("Preview PDF", "Xem PDF") else tr("Inspect ZIP", "Xem ZIP"),
+                        icon = Icons.Rounded.Visibility,
+                        modifier = Modifier.weight(1f),
+                        height = 54.dp,
+                        onClick = {
+                            scope.launch {
+                                val resolved = vm.resolveR2PreviewUrl(item.objectKey.orEmpty())
+                                if (resolved != null) {
+                                    r2DocPreviewUrl = resolved
+                                } else {
+                                    vm.showToast(tr("Unable to open preview", "Không thể mở xem trước"), ToastType.ERROR)
+                                }
+                            }
+                        },
+                    )
+                    HefimerPrimaryButton(
+                        text = tr("Download R2", "Tải từ R2"),
+                        icon = Icons.Rounded.Download,
+                        accentColor = HefimerColors.Emerald400,
+                        modifier = Modifier.weight(1.25f),
+                        onClick = {
+                            vm.downloadDropFile(
+                                DropFileEntry(
+                                    fileName = item.fileName ?: "download",
+                                    objectKey = item.objectKey.orEmpty(),
+                                    fileSize = item.fileSize,
+                                ),
+                            )
+                        },
+                    )
+                }
+            } else {
+                HefimerPrimaryButton(
+                    text = tr("Download from R2", "Tải xuống từ R2"),
+                    icon = Icons.Rounded.Download,
+                    accentColor = HefimerColors.Emerald400,
+                    onClick = {
+                        vm.downloadDropFile(
+                            DropFileEntry(
+                                fileName = item.fileName ?: "download",
+                                objectKey = item.objectKey.orEmpty(),
+                                fileSize = item.fileSize,
+                            ),
+                        )
+                    },
+                )
+            }
         } else if (item.type == "file" || (item.type.isBlank() && item.resolvedUrl.isNotBlank())) {
             // Case 3: Standard Single File + inline image/SVG preview & lightbox
             val downloadUrl = item.resolvedUrl
@@ -809,7 +928,12 @@ private fun ReceivedDropView(
                     DownloadHelper.getMediaPreviewUrl(downloadUrl, guessedMime, item.fileName)
                 } else null
             }
+            val canPreviewPdf = item.e2eeKey.isNullOrBlank() && !isTab &&
+                DownloadHelper.isPdfFileName(item.fileName, item.mimeType)
+            val canPreviewZip = item.e2eeKey.isNullOrBlank() && !isTab &&
+                DownloadHelper.isZipFileName(item.fileName, item.mimeType)
             var showFullImage by remember { mutableStateOf(false) }
+            var showDocPreview by remember(downloadUrl) { mutableStateOf(false) }
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -902,6 +1026,48 @@ private fun ReceivedDropView(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 2.sp,
                 )
+                if (canPreviewPdf || canPreviewZip) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .appleGlassSurface(CircleShape, AppleGlassVariant.Clear, elevation = 0.dp)
+                            .applePressable(pressedScale = 0.94f) { showDocPreview = true }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Icon(Icons.Rounded.Visibility, null, tint = HefimerColors.White90, modifier = Modifier.size(14.dp))
+                        Text(
+                            text = if (canPreviewPdf) tr("Preview PDF", "Xem trước PDF") else tr("Inspect ZIP", "Xem nội dung ZIP"),
+                            color = HefimerColors.White90,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+
+            if (showDocPreview && (canPreviewPdf || canPreviewZip)) {
+                val entry = DropFileEntry(
+                    fileName = item.fileName ?: "download",
+                    fileUrl = downloadUrl,
+                    fileSize = item.fileSize,
+                )
+                if (canPreviewPdf) {
+                    HefimerPdfPreviewDialog(
+                        url = downloadUrl,
+                        fileName = item.fileName ?: "document.pdf",
+                        onDownload = { vm.downloadDropFile(entry) },
+                        onDismiss = { showDocPreview = false },
+                    )
+                } else {
+                    HefimerZipInspectorDialog(
+                        url = downloadUrl,
+                        fileName = item.fileName ?: "archive.zip",
+                        onDownload = { vm.downloadDropFile(entry) },
+                        onDismiss = { showDocPreview = false },
+                    )
+                }
             }
 
             if (showFullImage && previewUrl != null) {

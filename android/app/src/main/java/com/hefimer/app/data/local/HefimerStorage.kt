@@ -189,6 +189,11 @@ class HefimerStorage(context: Context) {
         prefs.edit().putBoolean("hefimer_haptic_enabled", enabled).apply()
     }
 
+    fun isAutoCopyCodeEnabled(): Boolean = prefs.getBoolean("hefimer_auto_copy_code", true)
+    fun setAutoCopyCodeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean("hefimer_auto_copy_code", enabled).apply()
+    }
+
     fun isConfirmRedownloadEnabled(): Boolean = prefs.getBoolean("hefimer_confirm_redownload", true)
     fun setConfirmRedownloadEnabled(enabled: Boolean) {
         prefs.edit().putBoolean("hefimer_confirm_redownload", enabled).apply()

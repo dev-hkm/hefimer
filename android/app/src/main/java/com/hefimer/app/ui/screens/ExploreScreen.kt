@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -123,7 +124,7 @@ fun ExploreScreen(vm: HefimerViewModel) {
     }
 
     HefimerCollapsibleScaffold(
-        kicker = tr("Lab & Community", "Công cụ & Cộng đồng"),
+        kicker = tr("Tools & Spaces", "Tiện ích & Kết nối"),
         title = tr("Explore", "Khám phá"),
         subtitle = tr(
             "Polls, collaborative spaces, and live rooms.",
@@ -697,6 +698,26 @@ private fun LivePollView(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .appleGlassSurface(CircleShape, AppleGlassVariant.Clear, elevation = 0.dp)
+                        .applePressable(pressedScale = 0.9f) {
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(
+                                    Intent.EXTRA_TEXT,
+                                    "${poll.question}\nhttps://hefimer.qzz.io/?code=${poll.code}",
+                                )
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(shareIntent, tr("Share Poll", "Chia sẻ bình chọn")))
+                            }
+                        },
+                ) {
+                    Icon(Icons.Rounded.Share, null, tint = HefimerColors.White, modifier = Modifier.size(16.dp))
+                }
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier

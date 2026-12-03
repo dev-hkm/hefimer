@@ -202,6 +202,10 @@ private fun HefimerRootScreen(
     val confirmRedownload by vm.confirmRedownload.collectAsState()
     val smartClipboardBanner by vm.smartClipboardBanner.collectAsState()
     val hapticEnabled by vm.hapticEnabled.collectAsState()
+    val autoCopyCode by vm.autoCopyCode.collectAsState()
+    var cacheSizeBytes by remember(activeOverlay, showSettingsSheet) {
+        mutableStateOf(vm.getAppCacheSizeBytes())
+    }
     val confirmDialog by vm.confirmDialog.collectAsState()
     val pendingRedownload by vm.pendingRedownload.collectAsState()
     val savedFilePrompt by vm.savedFilePrompt.collectAsState()
@@ -323,6 +327,8 @@ private fun HefimerRootScreen(
                             confirmRedownload = confirmRedownload,
                             smartClipboardBanner = smartClipboardBanner,
                             hapticEnabled = hapticEnabled,
+                            autoCopyCode = autoCopyCode,
+                            cacheSizeBytes = cacheSizeBytes,
                             historyCount = history.size,
                             networkDiagnostics = networkDiagnostics,
                             networkScanning = networkScanning,
@@ -351,6 +357,8 @@ private fun HefimerRootScreen(
                             onToggleConfirmRedownload = { vm.toggleConfirmRedownload() },
                             onToggleSmartClipboardBanner = { vm.toggleSmartClipboardBanner() },
                             onToggleHapticEnabled = { vm.toggleHapticEnabled() },
+                            onToggleAutoCopyCode = { vm.toggleAutoCopyCode() },
+                            onClearCache = { cacheSizeBytes = vm.clearAppCache() },
                             onOpenProviderPicker = { vm.openSendProviderPicker() },
                             onOpenInfoDoc = { doc -> activeInfoDoc = doc },
                             onOpenAdmin = { vm.openAdminEntry() },

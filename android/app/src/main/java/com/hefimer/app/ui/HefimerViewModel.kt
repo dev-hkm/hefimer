@@ -125,6 +125,7 @@ data class SendUiState(
     val fileNote: String = "",
     val fileAttachedText: String = "",
     val fileE2ee: Boolean = false,
+    val fileCompressImages: Boolean = false,
     val r2CustomName: String = "",
     val r2Description: String = "",
     val fileUploading: Boolean = false,
@@ -344,6 +345,9 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
         storage.isHapticEnabled().also { HefimerHaptics.enabled = it },
     )
     val hapticEnabled: StateFlow<Boolean> = _hapticEnabled.asStateFlow()
+
+    private val _autoCopyCode = MutableStateFlow(storage.isAutoCopyCodeEnabled())
+    val autoCopyCode: StateFlow<Boolean> = _autoCopyCode.asStateFlow()
 
     private val _confirmDialog = MutableStateFlow<ConfirmDialogRequest?>(null)
     val confirmDialog: StateFlow<ConfirmDialogRequest?> = _confirmDialog.asStateFlow()
@@ -587,6 +591,42 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
         storage.setHapticEnabled(next)
         _hapticEnabled.value = next
         HefimerHaptics.enabled = next
+    }
+
+    fun toggleAutoCopyCode() {
+        val next = !_autoCopyCode.value
+        storage.setAutoCopyCodeEnabled(next)
+        _autoCopyCode.value = next
+    }
+
+    private fun autoCopyGeneratedCode(code: String) {
+        if (!_autoCopyCode.value || code.isBlank()) return
+        runCatching {
+            val cm = getApplication<Application>().getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Hefimer Code", code))
+        }
+    }
+
+    fun getAppCacheSizeBytes(): Long {
+        fun dirSize(f: java.io.File?): Long {
+            if (f == null || !f.exists()) return 0L
+            if (f.isFile) return f.length()
+            return f.listFiles()?.sumOf { dirSize(it) } ?: 0L
+        }
+        return dirSize(getApplication<Application>().cacheDir)
+    }
+
+    fun clearAppCache(): Long {
+        fun deleteChildren(f: java.io.File?) {
+            if (f == null || !f.exists()) return
+            f.listFiles()?.forEach { child ->
+                if (child.isDirectory) deleteChildren(child)
+                runCatching { child.delete() }
+            }
+        }
+        deleteChildren(getApplication<Application>().cacheDir)
+        showToast(tr("Cleared temporary app cache", "Đã dọn sạch bộ nhớ tạm"), ToastType.SUCCESS)
+        return getAppCacheSizeBytes()
     }
 
     fun setDefaultStartTab(tab: MainTab) {
@@ -1575,6 +1615,7 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
     fun setFileNote(note: String) = _sendState.update { it.copy(fileNote = note) }
     fun setFileAttachedText(text: String) = _sendState.update { it.copy(fileAttachedText = text) }
     fun toggleFileE2ee() = _sendState.update { it.copy(fileE2ee = !it.fileE2ee) }
+    fun toggleFileCompressImages() = _sendState.update { it.copy(fileCompressImages = !it.fileCompressImages) }
     fun setR2CustomName(v: String) = _sendState.update { it.copy(r2CustomName = v) }
     fun setR2Description(v: String) = _sendState.update { it.copy(r2Description = v) }
     fun setTextNote(note: String) = _sendState.update { it.copy(textNote = note) }
@@ -1681,17 +1722,27 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                 val isMulti = st.pickedFiles.size > 1
                 var actualProviderName = effectiveCfg.name
                 val uploadedEntries = mutableListOf<JsonObject>()
+                val preparedFiles = mutableListOf<com.hefimer.app.data.network.LocalPickedFile>()
                 val fileBytes = LongArray(st.pickedFiles.size)
                 val e2eeKey = if (st.fileE2ee) com.hefimer.app.data.network.FileE2eeCrypto.generateKeyBase64() else null
 
-                st.pickedFiles.forEachIndexed { idx, picked ->
+                st.pickedFiles.forEachIndexed { idx, originalPicked ->
+                    val prepared = if (st.fileCompressImages) {
+                        _sendState.update {
+                            it.copy(fileStatus = tr("Optimizing ${originalPicked.name}...", "Đang tối ưu ${originalPicked.name}..."))
+                        }
+                        com.hefimer.app.data.network.ImageOptimizer.optimizeIfBeneficial(getApplication(), originalPicked)
+                    } else {
+                        originalPicked
+                    }
+                    preparedFiles.add(prepared)
                     val uploadTarget = if (e2eeKey != null) {
                         _sendState.update {
-                            it.copy(fileStatus = tr("Encrypting ${picked.name} (E2EE)...", "Đang mã hóa ${picked.name} (E2EE)..."))
+                            it.copy(fileStatus = tr("Encrypting ${prepared.name} (E2EE)...", "Đang mã hóa ${prepared.name} (E2EE)..."))
                         }
-                        com.hefimer.app.data.network.FileE2eeCrypto.encryptToTempFile(getApplication(), picked, e2eeKey)
+                        com.hefimer.app.data.network.FileE2eeCrypto.encryptToTempFile(getApplication(), prepared, e2eeKey)
                     } else {
-                        picked
+                        prepared
                     }
                     try {
                         val res = uploader.uploadWithFallback(
@@ -1733,14 +1784,14 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                                 showToast(tr("$from unavailable, switching to $to...", "$from đang bận, chuyển sang $to..."), ToastType.INFO)
                             },
                         )
-                        fileBytes[idx] = picked.size
+                        fileBytes[idx] = prepared.size
                         actualProviderName = res.providerName
                         uploadedEntries.add(
                             buildJsonObject {
                                 put("fileUrl", JsonPrimitive(res.fileUrl))
-                                put("fileName", JsonPrimitive(picked.name))
-                                put("fileSize", JsonPrimitive(picked.size))
-                                put("mimeType", JsonPrimitive(picked.mimeType))
+                                put("fileName", JsonPrimitive(prepared.name))
+                                put("fileSize", JsonPrimitive(prepared.size))
+                                put("mimeType", JsonPrimitive(prepared.mimeType))
                                 if (e2eeKey != null) {
                                     put("e2eeKey", JsonPrimitive(e2eeKey))
                                     put("e2eeAlgo", JsonPrimitive(com.hefimer.app.data.network.FileE2eeCrypto.ALGO_LABEL))
@@ -1751,20 +1802,24 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                         if (e2eeKey != null) {
                             runCatching { uploadTarget.tempFile?.delete() }
                         }
+                        if (prepared !== originalPicked) {
+                            runCatching { prepared.tempFile?.delete() }
+                        }
                     }
                 }
 
+                val effectiveTotalSize = preparedFiles.sumOf { it.size }.coerceAtLeast(1L)
                 _sendState.update {
                     it.copy(
                         fileProgress = 100,
                         fileProgressFraction = 1f,
-                        fileUploadedBytes = totalSize,
+                        fileUploadedBytes = effectiveTotalSize,
                         fileStatus = tr("Generating 5-digit drop code...", "Đang tạo mã Drop 5 chữ số..."),
                     )
                 }
                 val code = generateUniqueDropCode()
                 val expiresAt = System.currentTimeMillis() + parseExpireDurationMs(st.fileExpire)
-                val firstFile = st.pickedFiles.first()
+                val firstFile = preparedFiles.firstOrNull() ?: st.pickedFiles.first()
                 val firstUrl = uploadedEntries.first()["fileUrl"]!!.jsonPrimitive.content
                 val displayName = if (isMulti) tr("${uploadedEntries.size} files", "${uploadedEntries.size} tệp") else firstFile.name
 
@@ -1801,15 +1856,16 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 rtdb.set("drops/$code", dropJson)
+                autoCopyGeneratedCode(code)
 
-                _standardStats.value = storage.recordUploadStats(totalSize, false)
+                _standardStats.value = storage.recordUploadStats(effectiveTotalSize, false)
                 recordHistory(
                     HistoryItem(
                         code = code,
                         type = "file",
                         action = "sent",
                         fileName = displayName,
-                        fileSize = totalSize,
+                        fileSize = effectiveTotalSize,
                         expiresAt = expiresAt,
                         isOneTime = st.fileOneTime || st.fileMaxDownloads == 1,
                     ),
@@ -1885,16 +1941,26 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                 val singleName = st.r2CustomName.trim().ifBlank { st.pickedFiles.first().name }
                 val e2eeKey = if (st.fileE2ee) com.hefimer.app.data.network.FileE2eeCrypto.generateKeyBase64() else null
 
-                st.pickedFiles.forEachIndexed { idx, picked ->
-                    val targetName = if (!isMulti) singleName else picked.name
+                st.pickedFiles.forEachIndexed { idx, originalPicked ->
                     val prefix = if (isMulti) "[${idx + 1}/${st.pickedFiles.size}] " else ""
+                    val prepared = if (st.fileCompressImages) {
+                        _sendState.update {
+                            it.copy(fileStatus = "${prefix}${tr("Optimizing ${originalPicked.name}...", "Đang tối ưu ${originalPicked.name}...")}")
+                        }
+                        com.hefimer.app.data.network.ImageOptimizer.optimizeIfBeneficial(getApplication(), originalPicked)
+                    } else {
+                        originalPicked
+                    }
+                    val targetName = if (!isMulti) {
+                        if (st.r2CustomName.isNotBlank()) singleName else prepared.name
+                    } else prepared.name
                     val uploadTarget = if (e2eeKey != null) {
                         _sendState.update {
-                            it.copy(fileStatus = "${prefix}${tr("Encrypting ${picked.name} (E2EE)...", "Đang mã hóa ${picked.name} (E2EE)...")}")
+                            it.copy(fileStatus = "${prefix}${tr("Encrypting ${prepared.name} (E2EE)...", "Đang mã hóa ${prepared.name} (E2EE)...")}")
                         }
-                        com.hefimer.app.data.network.FileE2eeCrypto.encryptToTempFile(getApplication(), picked, e2eeKey)
+                        com.hefimer.app.data.network.FileE2eeCrypto.encryptToTempFile(getApplication(), prepared, e2eeKey)
                     } else {
-                        picked
+                        prepared
                     }
                     _sendState.update {
                         it.copy(fileStatus = "${prefix}${tr("Streaming to Secret R2", "Đang tải lên Secret R2")}: $targetName")
@@ -1923,15 +1989,18 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                         if (e2eeKey != null) {
                             runCatching { uploadTarget.tempFile?.delete() }
                         }
+                        if (prepared !== originalPicked) {
+                            runCatching { prepared.tempFile?.delete() }
+                        }
                     }
-                    fileBytes[idx] = picked.size
+                    fileBytes[idx] = prepared.size
                     if (!isMulti) singleKey = key
                     entries.add(
                         buildJsonObject {
                             put("objectKey", JsonPrimitive(key))
                             put("fileName", JsonPrimitive(targetName))
-                            put("fileSize", JsonPrimitive(picked.size))
-                            put("contentType", JsonPrimitive(picked.mimeType))
+                            put("fileSize", JsonPrimitive(prepared.size))
+                            put("contentType", JsonPrimitive(prepared.mimeType))
                         },
                     )
                 }
@@ -1970,6 +2039,7 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 rtdb.set("drops/$code", dropJson)
+                autoCopyGeneratedCode(code)
                 _r2Stats.value = storage.recordUploadStats(totalSize, true)
                 recordHistory(
                     HistoryItem(
@@ -2074,6 +2144,7 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                     if (st.textMaxDownloads > 1) put("maxDownloads", JsonPrimitive(st.textMaxDownloads))
                 }
                 rtdb.set("drops/$code", dropJson)
+                autoCopyGeneratedCode(code)
 
                 recordHistory(
                     HistoryItem(
@@ -3908,6 +3979,7 @@ class HefimerViewModel(application: Application) : AndroidViewModel(application)
                 }
 
                 rtdb.set("polls/$code", payload)
+                autoCopyGeneratedCode(code)
                 recordHistory(
                     HistoryItem(
                         code = code,

@@ -371,4 +371,26 @@ class HefimerCoreTests {
         assertTrue(hItem.pinned)
         assertEquals(1_900_000_000_000L, hItem.expiresAt)
     }
+
+    @Test
+    fun documentAndZipDetectionWorksForPdfAndZipAssets() {
+        assertTrue(DownloadHelper.isPdfFileName("report.pdf"))
+        assertTrue(DownloadHelper.isPdfFileName("https://storage.to/f/contract.PDF?dl=1"))
+        assertTrue(DownloadHelper.isPdfFileName("document", "application/pdf"))
+        assertEquals(false, DownloadHelper.isPdfFileName("notes.txt", "text/plain"))
+
+        assertTrue(DownloadHelper.isZipFileName("bundle.zip"))
+        assertTrue(DownloadHelper.isZipFileName("release_assets.ZIP?v=2"))
+        assertTrue(DownloadHelper.isZipFileName("archive", "application/zip"))
+        assertEquals(false, DownloadHelper.isZipFileName("photo.png", "image/png"))
+
+        val zipEntry = com.hefimer.app.ui.components.ZipPreviewEntry(
+            name = "src/Main.kt",
+            sizeBytes = 2048L,
+            isDirectory = false,
+        )
+        assertEquals("src/Main.kt", zipEntry.name)
+        assertEquals(2048L, zipEntry.sizeBytes)
+        assertEquals(false, zipEntry.isDirectory)
+    }
 }

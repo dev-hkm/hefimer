@@ -95,6 +95,8 @@ fun SettingsScreen(
     confirmRedownload: Boolean,
     smartClipboardBanner: Boolean,
     hapticEnabled: Boolean,
+    autoCopyCode: Boolean = true,
+    cacheSizeBytes: Long = 0L,
     historyCount: Int,
     networkDiagnostics: List<com.hefimer.app.ui.NetworkHealthEntry> = emptyList(),
     networkScanning: Boolean = false,
@@ -111,6 +113,8 @@ fun SettingsScreen(
     onToggleConfirmRedownload: () -> Unit,
     onToggleSmartClipboardBanner: () -> Unit,
     onToggleHapticEnabled: () -> Unit,
+    onToggleAutoCopyCode: () -> Unit = {},
+    onClearCache: () -> Unit = {},
     onOpenProviderPicker: () -> Unit,
     onOpenInfoDoc: (HefimerInfoDoc) -> Unit,
     onOpenAdmin: () -> Unit,
@@ -494,6 +498,14 @@ fun SettingsScreen(
                     icon = PhosphorIcons.Regular.Vibrate,
                     activeColor = HefimerColors.White,
                 )
+                HefimerToggleRow(
+                    title = tr("Auto-copy generated code", "Tự sao chép mã sau khi tạo"),
+                    subtitle = tr("Automatically copy the 5-digit Drop or Poll code to clipboard", "Tự động chép mã 5 số vào bộ nhớ tạm ngay khi tạo xong"),
+                    checked = autoCopyCode,
+                    onToggle = onToggleAutoCopyCode,
+                    icon = PhosphorIcons.Regular.ClipboardText,
+                    activeColor = HefimerColors.White,
+                )
             }
 
             // 4. HELP, LEGAL & DATA
@@ -562,6 +574,48 @@ fun SettingsScreen(
                     }
                 }
 
+                // Clear temporary file & preview cache
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .appleGlassSurface(shape = RoundedCornerShape(24.dp), variant = AppleGlassVariant.Clear, elevation = 0.dp)
+                        .applePressable(enabled = cacheSizeBytes > 0L, pressedScale = 0.975f, onClick = onClearCache)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(HefimerColors.White06)
+                            .border(1.dp, HefimerColors.White12, RoundedCornerShape(14.dp)),
+                    ) {
+                        Icon(PhosphorIcons.Regular.Trash, null, tint = HefimerColors.White80, modifier = Modifier.size(18.dp))
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tr("Clear App Cache", "Dọn bộ nhớ đệm tạm"),
+                            color = if (cacheSizeBytes > 0L) HefimerColors.White else HefimerColors.White40,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = if (cacheSizeBytes > 0L) {
+                                tr(
+                                    "${com.hefimer.app.data.model.formatBytes(cacheSizeBytes)} temporary previews & chunks",
+                                    "${com.hefimer.app.data.model.formatBytes(cacheSizeBytes)} tệp xem trước & dữ liệu tạm",
+                                )
+                            } else {
+                                tr("Cache is clean (0 B)", "Bộ nhớ đệm đang trống (0 B)")
+                            },
+                            color = HefimerColors.White45,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+
                 // Compact PC / Web availability link
                 val webContext = androidx.compose.ui.platform.LocalContext.current
                 SettingsRowButton(
@@ -580,7 +634,7 @@ fun SettingsScreen(
                     },
                 )
 
-                // In-App Network Health Diagnostics for lab/school Wi-Fi
+                // In-App Network Health Diagnostics
                 Column(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
@@ -607,7 +661,7 @@ fun SettingsScreen(
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(
-                                    text = tr("Detect blocked hosts or slow routes on lab Wi-Fi", "Phát hiện host bị chặn & gợi ý máy chủ nhanh nhất"),
+                                    text = tr("Measure host latency & find the fastest route on your network", "Đo độ trễ kết nối & tìm máy chủ nhanh nhất cho mạng hiện tại"),
                                     color = HefimerColors.White45,
                                     fontSize = 10.5.sp,
                                 )

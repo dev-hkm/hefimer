@@ -106,6 +106,20 @@ object DownloadHelper {
         return ext in IMAGE_EXTENSIONS
     }
 
+    fun isPdfFileName(fileName: String?, mimeType: String? = null): Boolean {
+        val mime = mimeType.orEmpty().lowercase()
+        if (mime.contains("pdf")) return true
+        val ext = fileName.orEmpty().substringBefore('?').substringBefore('#').substringAfterLast('.', "").lowercase()
+        return ext == "pdf"
+    }
+
+    fun isZipFileName(fileName: String?, mimeType: String? = null): Boolean {
+        val mime = mimeType.orEmpty().lowercase()
+        if (mime == "application/zip" || mime == "application/x-zip-compressed") return true
+        val ext = fileName.orEmpty().substringBefore('?').substringBefore('#').substringAfterLast('.', "").lowercase()
+        return ext == "zip"
+    }
+
     fun isSvgAsset(nameOrUrl: String?, mimeType: String? = null): Boolean {
         if (mimeType.orEmpty().contains("svg", ignoreCase = true)) return true
         val clean = nameOrUrl.orEmpty().substringBefore('?').trim().lowercase()
